@@ -1,0 +1,8 @@
+{
+  "exclude_patterns": [
+    "~*"
+  ],
+  "collapse_patterns": [
+    "7实现"
+  ]
+}
