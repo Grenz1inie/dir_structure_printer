@@ -1,8 +1,9 @@
 {
   "exclude_patterns": [
-    "~*"
+    "~* ",
+    ".*",
+    "obj/",
+    "bin/"
   ],
-  "collapse_patterns": [
-    "7实现"
-  ]
+  "collapse_patterns": []
 }

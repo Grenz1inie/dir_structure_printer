@@ -15,14 +15,45 @@ def parse_patterns(text):
     return patterns
 
 def match_any(relpath, patterns):
-    # relpath：POSIX 风格的相对路径（带 /）。模式：glob 风格。
+    """检查路径是否匹配任何模式（gitignore 风格）。
+    
+    relpath：POSIX 风格的相对路径（带 /）。
+    patterns：glob 风格的模式列表。
+    """
     for p in patterns:
         # 支持以 '!' 开头的简单否定
         neg = p.startswith('!')
         pat = p[1:] if neg else p
-        # 使用 fnmatch 与 unix 风格分隔符
-        if fnmatch.fnmatch(relpath, pat) or fnmatch.fnmatch(os.path.basename(relpath), pat):
-            return (not neg)
+        
+        # 处理目录模式（以 / 结尾）
+        if pat.endswith('/'):
+            # 去掉末尾的 /，只匹配目录名
+            pat = pat.rstrip('/')
+            # 检查是否匹配路径中的任何目录部分
+            basename = os.path.basename(relpath)
+            if fnmatch.fnmatch(basename, pat):
+                return (not neg)
+            # 也检查完整路径是否匹配（支持子路径匹配）
+            if fnmatch.fnmatch(relpath, pat) or fnmatch.fnmatch(relpath, pat + '/*'):
+                return (not neg)
+            # 检查路径中是否包含该目录
+            parts = relpath.split('/')
+            for part in parts:
+                if fnmatch.fnmatch(part, pat):
+                    return (not neg)
+        else:
+            # 普通文件/目录模式
+            basename = os.path.basename(relpath)
+            # 先检查基本名称
+            if fnmatch.fnmatch(basename, pat):
+                return (not neg)
+            # 再检查完整路径
+            if fnmatch.fnmatch(relpath, pat):
+                return (not neg)
+            # 检查路径的任何部分（支持通配符在路径中间）
+            if '/' in pat:
+                if fnmatch.fnmatch(relpath, pat):
+                    return (not neg)
     return False
 
 def build_tree(root_path, exclude_patterns=None, collapse_patterns=None):
@@ -45,23 +76,35 @@ def build_tree(root_path, exclude_patterns=None, collapse_patterns=None):
         parent = find_node_by_rel(root, rel)
         if parent is None:
             continue
-        # 目录
-        for d in sorted(dirnames):
-            child_rel = os.path.join(rel, d).replace('\\', '/').lstrip('./')
+        # 目录 - 先过滤要排除的目录
+        dirs_to_remove = []
+        for d in dirnames:
+            child_rel = os.path.join(rel, d).replace('\\', '/')
+            # 移除前导的 './'（但不影响以 . 开头的文件名）
+            if child_rel.startswith('./'):
+                child_rel = child_rel[2:]
             child_rel = child_rel if child_rel else d
             # 检查排除
             if match_any(child_rel, exclude_patterns):
-                # 从 dirnames 中移除，以便 os.walk 不遍历
-                try:
-                    dirnames.remove(d)
-                except ValueError:
-                    pass
-                continue
+                dirs_to_remove.append(d)
+        # 从 dirnames 中移除排除的目录（这会影响 os.walk 的遍历）
+        for d in dirs_to_remove:
+            dirnames.remove(d)
+        # 添加未排除的目录节点
+        for d in sorted(dirnames):
+            child_rel = os.path.join(rel, d).replace('\\', '/')
+            # 移除前导的 './'（但不影响以 . 开头的文件名）
+            if child_rel.startswith('./'):
+                child_rel = child_rel[2:]
+            child_rel = child_rel if child_rel else d
             node = DirectoryComposite(os.path.join(dirpath, d), child_rel)
             parent.add(node)
         # 文件
         for f in sorted(filenames):
-            child_rel = os.path.join(rel, f).replace('\\', '/').lstrip('./')
+            child_rel = os.path.join(rel, f).replace('\\', '/')
+            # 移除前导的 './'（但不影响以 . 开头的文件名）
+            if child_rel.startswith('./'):
+                child_rel = child_rel[2:]
             if match_any(child_rel, exclude_patterns):
                 continue
             node = FileLeaf(os.path.join(dirpath, f), child_rel)

@@ -3,7 +3,7 @@ import sys
 import os
 from PyQt5.QtWidgets import (QApplication, QWidget, QFileDialog, QVBoxLayout, QHBoxLayout,
                              QLabel, QPushButton, QTextEdit, QSpinBox, QComboBox,
-                             QLineEdit, QGroupBox, QMessageBox)
+                             QLineEdit, QGroupBox, QSizePolicy)
 from PyQt5.QtCore import Qt
 from .printer import parse_patterns, build_tree, print_tree
 from .config import load_config, save_config
@@ -21,8 +21,8 @@ def run_app():
 class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('目录打印器 - 组合模式 (PyQt)')
-        self.resize(900, 700)
+        self.setWindowTitle('目录结构打印器')
+        self.resize(1500, 1200)
         self.config_path = None
         self.config = load_config()
         self._build_ui()
@@ -49,40 +49,59 @@ class MainWindow(QWidget):
         layout.addLayout(top)
 
         opts = QHBoxLayout()
+        opts.setAlignment(Qt.AlignLeft)
+        
+        opts.addWidget(QLabel('最大深度（-1 表示无限）：'))
         self.depth_spin = QSpinBox()
         self.depth_spin.setMinimum(-1)
         self.depth_spin.setMaximum(999)
         self.depth_spin.setValue(-1)
         self.depth_spin.setToolTip('-1 表示无限')
-        opts.addWidget(QLabel('最大深度（-1 表示无限）：'))
         opts.addWidget(self.depth_spin)
+        
+        # 组间添加固定间距（避免与下一组太近）
+        opts.addSpacing(80)
 
+        opts.addWidget(QLabel('顺序：'))
         self.order_combo = QComboBox()
         self.order_combo.addItems(['先显示目录', '先显示文件'])
-        opts.addWidget(QLabel('顺序：'))
         opts.addWidget(self.order_combo)
+        
+        # 组间添加固定间距（避免与下一组太近）
+        opts.addSpacing(80)
 
+        opts.addWidget(QLabel('排序：'))
         self.sort_combo = QComboBox()
         self.sort_combo.addItems(['升序', '降序'])
-        opts.addWidget(QLabel('排序：'))
         opts.addWidget(self.sort_combo)
+
+        # 可选：在最右侧添加一个"弹性空间"，避免窗口拉伸时控件被强行分散
+        # （如果不加，窗口过宽时控件会被拉宽；加了之后，空白会被挤到最右侧，控件保持左对齐紧凑）
+        # opts.addStretch(1)
 
         layout.addLayout(opts)
 
-        # Pattern editors group
+        # Pattern editors group（保持较小高度，避免占用主窗口空间）
         patt_group = QHBoxLayout()
 
-        left_group = QGroupBox('排除模式（.gitignore 风格）')
+        left_group = QGroupBox('排除的目录或文件（.gitignore 格式，换行分隔）')
         left_layout = QVBoxLayout()
-        self.exclude_edit = QTextEdit('\n'.join(self.config.get('exclude_patterns', [])))
+        self.exclude_edit = QTextEdit()
+        self.exclude_edit.setPlainText('\n'.join(self.config.get('exclude_patterns', [])))
         left_layout.addWidget(self.exclude_edit)
         left_group.setLayout(left_layout)
+        # 让模式编辑区域高度受限，避免垂直方向占用过多空间
+        left_group.setMaximumHeight(220)
+        left_group.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-        right_group = QGroupBox('折叠模式（打印但不展开的目录）')
+        right_group = QGroupBox('不展开的目录（仅填写完目录名，换行分隔）')
         right_layout = QVBoxLayout()
-        self.collapse_edit = QTextEdit('\n'.join(self.config.get('collapse_patterns', [])))
+        self.collapse_edit = QTextEdit()
+        self.collapse_edit.setPlainText('\n'.join(self.config.get('collapse_patterns', [])))
         right_layout.addWidget(self.collapse_edit)
         right_group.setLayout(right_layout)
+        right_group.setMaximumHeight(220)
+        right_group.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         patt_group.addWidget(left_group)
         patt_group.addWidget(right_group)
@@ -96,27 +115,42 @@ class MainWindow(QWidget):
         btn_export.clicked.connect(self.export_output)
         btn_save = QPushButton('保存配置')
         btn_save.clicked.connect(self.save_patterns)
-        btn_open_config = QPushButton('打开配置文件')
-        btn_open_config.clicked.connect(self.open_config_file)
+        btn_load_config = QPushButton('载入配置文件')
+        btn_load_config.clicked.connect(self.load_config_file)
         btns.addWidget(btn_print)
         btns.addWidget(btn_export)
         btns.addWidget(btn_save)
-        btns.addWidget(btn_open_config)
+        btns.addWidget(btn_load_config)
         layout.addLayout(btns)
 
-        # Output and logs
+        # Output and logs —— 使输出（打印窗口）成为主体，日志和其它控件适当缩小但不变形
         mid = QHBoxLayout()
         self.output_text = QTextEdit()
         self.output_text.setReadOnly(False)
+        # 输出优先扩展
+        self.output_text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        # 给输出设置合适的最小尺寸，保证在窗口较小时仍能可读
+        self.output_text.setMinimumSize(600, 420)
+
         self.log_text = QTextEdit()
         self.log_text.setReadOnly(True)
-        # left side: output + copy button
+        # 日志区域不需要过宽，限制最大宽度以免压缩输出区域
+        self.log_text.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        self.log_text.setMinimumWidth(220)
+        self.log_text.setMaximumWidth(520)
+
+        # left side: output + copy button（输出占主要空间）
         left_v = QVBoxLayout()
-        left_v.addWidget(self.output_text)
+        left_v.addWidget(self.output_text, 5)
         btn_copy = QPushButton('复制输出')
         btn_copy.clicked.connect(self.copy_output)
-        left_v.addWidget(btn_copy)
-        mid.addLayout(left_v, 3)
+        btn_copy.setFixedWidth(120)
+        btn_copy.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        # 将按钮放在右侧，避免水平拉伸导致变形
+        left_v.addWidget(btn_copy, 0, alignment=Qt.AlignRight)
+
+        # left（输出）和 right（日志） 的伸缩比：让输出占更大比重
+        mid.addLayout(left_v, 8)
         mid.addWidget(self.log_text, 2)
         layout.addLayout(mid)
 
@@ -135,25 +169,36 @@ class MainWindow(QWidget):
         path = save_config(cfg)
         self.config = cfg
         self.logger.info(f'配置已保存至: {path}')
-        QMessageBox.information(self, '已保存', f'配置已保存至: {path}')
 
-    def open_config_file(self):
-        # 打开文件选择器，让用户选择要打开的配置文件
-        path, _ = QFileDialog.getOpenFileName(self, '选择配置文件', os.path.abspath('.'), 'JSON files (*.json);;All files (*)')
+    def load_config_file(self):
+        """载入配置文件：让用户选择配置文件，加载后更新UI中的排除和折叠模式"""
+        # 获取当前目录作为默认打开位置
+        if getattr(sys, 'frozen', False):
+            default_dir = os.path.dirname(sys.executable)
+        else:
+            default_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        
+        path, _ = QFileDialog.getOpenFileName(
+            self, 
+            '载入配置文件', 
+            default_dir, 
+            'JSON files (*.json);;All files (*)'
+        )
         if path:
             try:
-                if sys.platform.startswith('win'):
-                    os.startfile(path)
-                else:
-                    # Linux / macOS 打开文件
-                    os.system(f"xdg-open '{path}' || open '{path}'")
-            except Exception:
-                QMessageBox.warning(self, '错误', f'无法打开文件：{path}')
+                cfg = load_config(path)
+                self.config = cfg
+                # 更新UI中的文本框
+                self.exclude_edit.setPlainText('\n'.join(cfg.get('exclude_patterns', [])))
+                self.collapse_edit.setPlainText('\n'.join(cfg.get('collapse_patterns', [])))
+                self.logger.info(f'配置已从 {path} 载入')
+            except Exception as e:
+                self.logger.error(f'无法载入配置文件 {path}: {str(e)}')
 
     def do_print(self):
         root = self.dir_input.text()
         if not os.path.isdir(root):
-            QMessageBox.warning(self, '无效', '请选择一个有效的目录')
+            self.logger.warning(f'无效的目录: {root}')
             return
         exclude = parse_patterns(self.exclude_edit.toPlainText())
         collapse = parse_patterns(self.collapse_edit.toPlainText())
@@ -173,21 +218,20 @@ class MainWindow(QWidget):
     def export_output(self):
         txt = self.output_text.toPlainText()
         if not txt.strip():
-            QMessageBox.warning(self, '无输出', '没有可导出的内容。请先运行“打印”。')
+            self.logger.warning('没有可导出的内容，请先运行"打印"')
             return
         path, _ = QFileDialog.getSaveFileName(self, '保存输出', 'dir_print.txt', 'Text files (*.txt);;All files (*)')
         if path:
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(txt)
             self.logger.info(f'输出已导出到: {path}')
-            QMessageBox.information(self, '已导出', f'输出已导出到：{path}')
 
     def copy_output(self):
         """Copy current output text to the clipboard and inform the user."""
         txt = self.output_text.toPlainText()
         if not txt.strip():
-            QMessageBox.warning(self, '无输出', '当前没有输出可供复制。')
+            self.logger.warning('当前没有输出可供复制')
             return
         cb = QApplication.clipboard()
         cb.setText(txt)
-        QMessageBox.information(self, '已复制', '输出已复制到剪贴板。')
+        self.logger.info('输出已复制到剪贴板')
